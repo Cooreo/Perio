@@ -184,6 +184,26 @@ jobs:
           echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
           echo "Built dist/${APK_FILENAME} (SHA-256: ${SHA256})"
 
+      # Manual verification builds on feature branches can stage the release APK in the
+      # branch's releases/ folder without publishing to main or creating a GitHub release.
+      - name: Commit APK into releases/ on verification branch
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+        shell: bash
+        run: |
+          APK_FILENAME="${{ steps.version.outputs.apk_filename }}"
+          mkdir -p releases
+          cp "dist/${APK_FILENAME}" "releases/${APK_FILENAME}"
+          cp "dist/${APK_FILENAME}.sha256" "releases/${APK_FILENAME}.sha256"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "releases/${APK_FILENAME}" "releases/${APK_FILENAME}.sha256"
+          if git diff --cached --quiet; then
+            echo "APK and checksum already staged in releases/."
+          else
+            git commit -m "chore(release): add ${APK_FILENAME} [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
