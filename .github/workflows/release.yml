@@ -113,7 +113,7 @@ jobs:
           ./gradlew test --stacktrace > gradle-test.log 2>&1
           result=$?
           if [[ $result -ne 0 ]]; then
-            tail -n 120 gradle-test.log | python3 -c 'import sys; s="".join(sys.stdin).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error title=Gradle test output::" + s)'
+            python3 -c 's=open("gradle-test.log", encoding="utf-8", errors="replace").read(); print("::error title=Gradle test output::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
           fi
           exit "$result"
 
@@ -127,7 +127,7 @@ jobs:
           ./gradlew :app:assembleDebug -PversionCode=10100 -PversionName=1.1.0 --stacktrace > gradle-apk.log 2>&1
           result=$?
           if [[ $result -ne 0 ]]; then
-            tail -n 120 gradle-apk.log | python3 -c 'import sys; s="".join(sys.stdin).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error title=APK build output::" + s)'
+            python3 -c 's=open("gradle-apk.log", encoding="utf-8", errors="replace").read(); print("::error title=APK build output::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
           fi
           exit "$result"
 
