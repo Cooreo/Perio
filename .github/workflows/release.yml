@@ -150,11 +150,18 @@ jobs:
             echo "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/perio-release.jks"
             echo "has_keystore=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::KEYSTORE_BASE64 not set; signing APK with fallback debug key. Add keystore secrets for seamless in-place upgrades across builds."
+            echo "::warning::KEYSTORE_BASE64 is not set; release APKs will not be built. Restore the original release keystore to preserve Android update compatibility."
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Require release signing key for publishing builds
+        if: ${{ steps.version.outputs.commit_release == 'true' && steps.keystore.outputs.has_keystore != 'true' }}
+        run: |
+          echo "::error::Cannot publish an update without the original release keystore; a different signing certificate causes Android package conflicts."
+          exit 1
+
       - name: Build release APK
+        if: ${{ steps.keystore.outputs.has_keystore == 'true' }}
         env:
           PERIO_KEYSTORE_PATH: ${{ steps.keystore.outputs.has_keystore == 'true' && format('{0}/perio-release.jks', runner.temp) || '' }}
           PERIO_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -168,7 +175,27 @@ jobs:
             -PreleasesApiUrl="${RELEASES_API_URL}" \
             --stacktrace
 
+      - name: Verify release signing certificate
+        if: ${{ steps.keystore.outputs.has_keystore == 'true' }}
+        shell: bash
+        env:
+          EXPECTED_CERT_SHA256: 680a926877066933da5ac07bae7277b1dc4e5f55bc63c6881ba71dc3065abef5
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [[ ! -x "${APKSIGNER}" ]]; then
+            echo "::error::Could not locate Android apksigner to verify the release certificate."
+            exit 1
+          fi
+          ACTUAL_CERT_SHA256="$("${APKSIGNER}" verify --print-certs "${APK}" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]' | head -n 1)"
+          if [[ "${ACTUAL_CERT_SHA256}" != "${EXPECTED_CERT_SHA256}" ]]; then
+            echo "::error::Release signing certificate mismatch. Expected ${EXPECTED_CERT_SHA256}; got ${ACTUAL_CERT_SHA256:-none}. Refusing to publish an APK that cannot update existing installs."
+            exit 1
+          fi
+          echo "Verified existing release signing certificate ${ACTUAL_CERT_SHA256}."
+
       - name: Stage versioned APK & SHA-256
+        if: ${{ steps.keystore.outputs.has_keystore == 'true' }}
         id: apk
         shell: bash
         run: |
@@ -187,7 +214,7 @@ jobs:
       # Manual verification builds on feature branches can stage the release APK in the
       # branch's releases/ folder without publishing to main or creating a GitHub release.
       - name: Commit APK into releases/ on verification branch
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && steps.keystore.outputs.has_keystore == 'true' }}
         shell: bash
         run: |
           APK_FILENAME="${{ steps.version.outputs.apk_filename }}"
@@ -205,6 +232,7 @@ jobs:
           fi
 
       - name: Upload APK artifact
+        if: ${{ steps.keystore.outputs.has_keystore == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.version.outputs.apk_filename }}
@@ -214,7 +242,7 @@ jobs:
           retention-days: 30
 
       - name: Commit APK into releases/ folder in repo
-        if: steps.version.outputs.commit_release == 'true'
+        if: ${{ steps.version.outputs.commit_release == 'true' && steps.keystore.outputs.has_keystore == 'true' }}
         shell: bash
         run: |
           APK_FILENAME="${{ steps.version.outputs.apk_filename }}"
