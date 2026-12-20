@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -105,18 +108,22 @@ fun FloatingBottomNav(
                         tint = tint,
                         modifier = Modifier.size(22.dp),
                     )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(4.dp)
-                            .graphicsLayer {
-                                alpha = dotAlpha
-                                scaleX = dotAlpha
-                                scaleY = dotAlpha
-                            }
-                            .clip(CircleShape)
-                            .background(Color.White),
-                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    if (isSelected) {
+                        Text(
+                            text = tab.label,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    } else {
+                        Box(modifier = Modifier.size(4.dp).graphicsLayer {
+                            alpha = dotAlpha
+                            scaleX = dotAlpha
+                            scaleY = dotAlpha
+                        }.clip(CircleShape).background(Color.White))
+                    }
                 }
             }
         }

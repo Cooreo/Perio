@@ -10,7 +10,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.perio.app.ui.theme.ThemeMode
+import com.perio.domain.model.DayLog
+import com.perio.domain.model.FlowLevel
 import com.perio.domain.model.PeriodRecord
+import com.perio.domain.logging.PeriodLogBook
 import com.perio.domain.prediction.CyclePredictor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -28,6 +31,7 @@ data class StoredAppState(
     val onboardingCompleted: Boolean = false,
     val userName: String = "",
     val records: List<PeriodRecord> = emptyList(),
+    val dayLogs: List<DayLog> = emptyList(),
     val manualCycleLength: Int? = null,
     val periodPromptEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -45,6 +49,8 @@ class PerioRepository(private val context: Context) {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val USER_NAME = stringPreferencesKey("user_name")
         val PERIOD_RECORDS_JSON = stringPreferencesKey("period_records_json")
+        val UNDO_PERIOD_RECORDS_JSON = stringPreferencesKey("undo_period_records_json")
+        val DAY_LOGS_JSON = stringPreferencesKey("day_logs_json")
         val NEXT_RECORD_ID = longPreferencesKey("next_record_id")
         val MANUAL_CYCLE_LENGTH = intPreferencesKey("manual_cycle_length")
         val PERIOD_PROMPT_ENABLED = booleanPreferencesKey("period_prompt_enabled")
@@ -60,6 +66,7 @@ class PerioRepository(private val context: Context) {
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             userName = prefs[Keys.USER_NAME] ?: "",
             records = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON]),
+            dayLogs = decodeDayLogs(prefs[Keys.DAY_LOGS_JSON]),
             manualCycleLength = prefs[Keys.MANUAL_CYCLE_LENGTH],
             periodPromptEnabled = prefs[Keys.PERIOD_PROMPT_ENABLED] ?: true,
             themeMode = ThemeMode.fromKey(prefs[Keys.THEME_MODE]),
@@ -106,29 +113,31 @@ class PerioRepository(private val context: Context) {
         }
     }
 
+    suspend fun reconcilePeriods(today: LocalDate, averagePeriodLength: Int): Boolean {
+        var changed = false
+        context.perioDataStore.edit { prefs ->
+            val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON])
+            val book = PeriodLogBook(
+                java.time.Clock.fixed(today.atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), java.time.ZoneOffset.UTC),
+                averagePeriodLength,
+            )
+            val updated = book.reconcile(current)
+            if (updated != current) {
+                prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(updated)
+                changed = true
+            }
+        }
+        return changed
+    }
+
     suspend fun logPeriodStart(startDate: LocalDate, today: LocalDate) {
         context.perioDataStore.edit { prefs ->
-            val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON]).toMutableList()
+            val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON])
+            prefs[Keys.UNDO_PERIOD_RECORDS_JSON] = prefs[Keys.PERIOD_RECORDS_JSON] ?: "[]"
             var nextId = prefs[Keys.NEXT_RECORD_ID] ?: (current.maxOfOrNull { it.id }?.plus(1L) ?: 1L)
-
-            // If an existing record already starts on startDate, reopen it if needed.
-            val existingIdx = current.indexOfFirst { it.startDate == startDate }
-            if (existingIdx >= 0) {
-                current[existingIdx] = current[existingIdx].copy(endDate = null)
-            } else {
-                // Close any earlier open period cleanly before starting a new one.
-                for (i in current.indices) {
-                    val r = current[i]
-                    if (r.endDate == null && r.startDate.isBefore(startDate)) {
-                        val defaultEnd = r.startDate.plusDays((CyclePredictor.DEFAULT_PERIOD_LENGTH - 1).toLong())
-                        val closedEnd = if (defaultEnd.isBefore(startDate)) defaultEnd else startDate.minusDays(1)
-                        current[i] = r.copy(endDate = if (closedEnd.isBefore(r.startDate)) r.startDate else closedEnd)
-                    }
-                }
-                current.add(PeriodRecord(id = nextId++, startDate = startDate, endDate = null))
-            }
-
-            prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(current.sortedBy { it.startDate })
+            val book = PeriodLogBook(java.time.Clock.fixed(today.atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), java.time.ZoneOffset.UTC))
+            val updated = book.startPeriod(current, startDate) { nextId++ }.records
+            prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(updated)
             prefs[Keys.NEXT_RECORD_ID] = nextId
             prefs[Keys.LAST_CONFIRMED_DATE] = today.toString()
         }
@@ -136,57 +145,42 @@ class PerioRepository(private val context: Context) {
 
     suspend fun logPeriodEnd(endDate: LocalDate, today: LocalDate) {
         context.perioDataStore.edit { prefs ->
-            val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON]).sortedBy { it.startDate }.toMutableList()
-            if (current.isEmpty()) return@edit
-
-            val targetIndex = current.indexOfLast { !it.startDate.isAfter(endDate) }
-            if (targetIndex < 0) return@edit
-
-            val target = current[targetIndex]
-            val clampedEnd = if (endDate.isBefore(target.startDate)) target.startDate else endDate
-            // If user taps "Log period end" while on an open period on today, end it yesterday
-            // if they want it over right now, OR set endDate = clampedEnd.
-            // Setting endDate = clampedEnd marks the exact final day of the period.
-            current[targetIndex] = target.copy(endDate = clampedEnd)
-
-            prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(current.sortedBy { it.startDate })
+            val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON])
+            prefs[Keys.UNDO_PERIOD_RECORDS_JSON] = prefs[Keys.PERIOD_RECORDS_JSON] ?: "[]"
+            val book = PeriodLogBook(java.time.Clock.fixed(today.atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), java.time.ZoneOffset.UTC))
+            val updated = book.endPeriod(current, endDate).records
+            prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(updated)
             prefs[Keys.LAST_CONFIRMED_DATE] = today.toString()
         }
     }
 
-    /**
-     * Ends an active period immediately (used by Home's "Log period end" toggle row so the status
-     * flips off active right away if started before today, or closes today cleanly).
-     */
-    suspend fun endActivePeriod(today: LocalDate) {
-        context.perioDataStore.edit { prefs ->
-            val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON]).sortedBy { it.startDate }.toMutableList()
-            val idx = current.indexOfLast { !it.startDate.isAfter(today) }
-            if (idx < 0) return@edit
-            val latest = current[idx]
-            if (latest.startDate == today && latest.endDate == null) {
-                // Started today and user toggled it back off: undo today's accidental start
-                current.removeAt(idx)
-            } else {
-                val endDay = if (today.isAfter(latest.startDate)) today.minusDays(1) else today
-                current[idx] = latest.copy(endDate = endDay)
-            }
-            prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(current.sortedBy { it.startDate })
-            prefs[Keys.LAST_CONFIRMED_DATE] = today.toString()
-        }
-    }
+    suspend fun endActivePeriod(today: LocalDate) = logPeriodEnd(today, today)
 
     suspend fun toggleDay(date: LocalDate, today: LocalDate, averagePeriodLength: Int) {
         context.perioDataStore.edit { prefs ->
             val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON])
+            prefs[Keys.UNDO_PERIOD_RECORDS_JSON] = prefs[Keys.PERIOD_RECORDS_JSON] ?: "[]"
             var nextId = prefs[Keys.NEXT_RECORD_ID] ?: (current.maxOfOrNull { it.id }?.plus(1L) ?: 1L)
-            val updated = CyclePredictor.togglePeriodDay(
-                records = current,
-                date = date,
-                today = today,
-                averagePeriodLength = averagePeriodLength,
-                nextIdProvider = { nextId++ },
+            val book = PeriodLogBook(
+                java.time.Clock.fixed(today.atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), java.time.ZoneOffset.UTC),
+                averagePeriodLength,
             )
+            val updated = book.togglePeriodDay(current, date) { nextId++ }.records
+            prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(updated)
+            prefs[Keys.NEXT_RECORD_ID] = nextId
+        }
+    }
+
+    suspend fun addPeriodRange(start: LocalDate, end: LocalDate, today: LocalDate, averagePeriodLength: Int) {
+        context.perioDataStore.edit { prefs ->
+            val current = decodeRecords(prefs[Keys.PERIOD_RECORDS_JSON])
+            prefs[Keys.UNDO_PERIOD_RECORDS_JSON] = prefs[Keys.PERIOD_RECORDS_JSON] ?: "[]"
+            var nextId = prefs[Keys.NEXT_RECORD_ID] ?: (current.maxOfOrNull { it.id }?.plus(1L) ?: 1L)
+            val book = PeriodLogBook(
+                java.time.Clock.fixed(today.atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), java.time.ZoneOffset.UTC),
+                averagePeriodLength,
+            )
+            val updated = book.paintRange(current, start, end) { nextId++ }.records
             prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(updated)
             prefs[Keys.NEXT_RECORD_ID] = nextId
         }
@@ -205,6 +199,25 @@ class PerioRepository(private val context: Context) {
             }
             prefs[Keys.PERIOD_RECORDS_JSON] = encodeRecords(current.sortedBy { it.startDate })
             prefs[Keys.NEXT_RECORD_ID] = nextId
+        }
+    }
+
+    suspend fun undoLastPeriodChange(): Boolean {
+        var restored = false
+        context.perioDataStore.edit { prefs ->
+            val previous = prefs[Keys.UNDO_PERIOD_RECORDS_JSON] ?: return@edit
+            prefs[Keys.PERIOD_RECORDS_JSON] = previous
+            prefs.remove(Keys.UNDO_PERIOD_RECORDS_JSON)
+            restored = true
+        }
+        return restored
+    }
+
+    suspend fun setDayFlow(date: LocalDate, flow: FlowLevel?) {
+        context.perioDataStore.edit { prefs ->
+            val logs = decodeDayLogs(prefs[Keys.DAY_LOGS_JSON]).filterNot { it.date == date }.toMutableList()
+            if (flow != null) logs += DayLog(date, flow)
+            prefs[Keys.DAY_LOGS_JSON] = encodeDayLogs(logs)
         }
     }
 
@@ -246,6 +259,10 @@ class PerioRepository(private val context: Context) {
         }
     }
 
+    suspend fun recordPeriodConfirmed(today: LocalDate) {
+        context.perioDataStore.edit { prefs -> prefs[Keys.LAST_CONFIRMED_DATE] = today.toString() }
+    }
+
     suspend fun recordPromptShown(today: LocalDate) {
         context.perioDataStore.edit { prefs ->
             prefs[Keys.LAST_PROMPT_DATE] = today.toString()
@@ -271,10 +288,19 @@ class PerioRepository(private val context: Context) {
                     JSONObject().apply {
                         put("startDate", record.startDate.toString())
                         put("endDate", record.endDate?.toString() ?: JSONObject.NULL)
+                        put("endIsEstimated", record.endIsEstimated)
                     },
                 )
             }
             put("periods", arr)
+            put("dayLogs", JSONArray().apply {
+                state.dayLogs.forEach { dayLog ->
+                    put(JSONObject().apply {
+                        put("date", dayLog.date.toString())
+                        put("flow", dayLog.flow.name)
+                    })
+                }
+            })
         }
         return root.toString(2)
     }
@@ -293,6 +319,7 @@ class PerioRepository(private val context: Context) {
                     if (record.endDate != null) {
                         put("end", record.endDate.toString())
                     }
+                    put("endIsEstimated", record.endIsEstimated)
                 },
             )
         }
@@ -310,9 +337,35 @@ class PerioRepository(private val context: Context) {
                     val start = parseIsoDateOrNull(obj.optString("start")) ?: continue
                     val endRaw = obj.optString("end", "")
                     val end = if (endRaw.isNotBlank()) parseIsoDateOrNull(endRaw) else null
-                    add(PeriodRecord(id = id, startDate = start, endDate = end))
+                    add(PeriodRecord(id = id, startDate = start, endDate = end, endIsEstimated = obj.optBoolean("endIsEstimated", false)))
                 }
             }.sortedBy { it.startDate }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun encodeDayLogs(logs: List<DayLog>): String = JSONArray().apply {
+        logs.sortedBy { it.date }.forEach { log ->
+            put(JSONObject().apply {
+                put("date", log.date.toString())
+                put("flow", log.flow.name)
+            })
+        }
+    }.toString()
+
+    private fun decodeDayLogs(json: String?): List<DayLog> {
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val date = parseIsoDateOrNull(obj.optString("date")) ?: continue
+                    val flow = runCatching { FlowLevel.valueOf(obj.optString("flow")) }.getOrNull() ?: continue
+                    add(DayLog(date, flow))
+                }
+            }.distinctBy { it.date }.sortedBy { it.date }
         } catch (_: Throwable) {
             emptyList()
         }

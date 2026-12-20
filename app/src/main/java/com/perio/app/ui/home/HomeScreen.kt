@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,10 +37,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -49,6 +55,8 @@ import com.perio.app.ui.components.GlassBubble
 import com.perio.app.ui.components.GradientBackground
 import com.perio.app.ui.components.PerioIcons
 import com.perio.app.ui.components.PerioListRow
+import com.perio.app.ui.components.PrimaryButton
+import com.perio.app.ui.components.SecondaryTextButton
 import com.perio.app.ui.theme.InstrumentSerifFontFamily
 import com.perio.app.ui.theme.InterFontFamily
 import com.perio.app.ui.theme.PerioEasing
@@ -80,6 +88,8 @@ fun HomeScreen(
     onBubbleClick: () -> Unit,
     onCalendarIconClick: () -> Unit,
     onToggleMainPeriodAction: () -> Unit,
+    onShowQuickLog: () -> Unit,
+    onToggleCalendarDay: (LocalDate) -> Unit,
 ) {
     val colors = PerioThemeTokens.colors
     val reducedMotion = rememberReducedMotion()
@@ -150,15 +160,18 @@ fun HomeScreen(
             BubbleContentMapper.windowBubbleContent(prediction),
         )
     }
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { bubblePages.size })
+    val pageCount = if (prediction.status is com.perio.domain.model.BubbleStatus.NoData) 1 else bubblePages.size
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
 
     GradientBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val bubbleSize = (maxWidth * 0.62f).coerceIn(212.dp, 286.dp)
+            val bubbleSize = minOf(maxWidth * 0.62f, maxHeight * 0.34f).coerceAtLeast(160.dp)
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .widthIn(max = 480.dp)
+                    .align(Alignment.Center)
                     .verticalScroll(rememberScrollState()),
             ) {
                 // Header
@@ -197,22 +210,6 @@ fun HomeScreen(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                            .clickable(role = Role.Button, onClick = onBubbleClick),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = PerioIcons.Chart,
-                            contentDescription = "Cycle details",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -264,8 +261,8 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Page indicator dots under the bubble
-                Row(
+                // Page indicator dots are meaningful only once predictions exist.
+                if (prediction.status !is com.perio.domain.model.BubbleStatus.NoData) Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = bubbleAlpha.value },
@@ -293,6 +290,7 @@ fun HomeScreen(
                     today = today,
                     records = records,
                     prediction = prediction,
+                    onToggleDate = onToggleCalendarDay,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
@@ -335,10 +333,12 @@ fun HomeScreen(
                                 lineHeight = 24.sp,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            val caption = if (prediction.currentCycleDay != null) {
+                            val caption = if (prediction.status is com.perio.domain.model.BubbleStatus.NoData) {
+                                "Log a period to begin predicting"
+                            } else if (prediction.currentCycleDay != null) {
                                 "Cycle day ${prediction.currentCycleDay} of about ${prediction.averageCycleLength}"
                             } else {
-                                "About ${prediction.averageCycleLength}-day cycle"
+                                "Cycle estimate"
                             }
                             Text(
                                 text = caption,
@@ -367,35 +367,57 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Row 1: Single main log action ("Log period start" or "Log period end")
+                    // Context-aware quick logging. Starting is one tap; an ongoing period needs no daily confirmation.
                     val isOnPeriod = prediction.isCurrentlyOnPeriod
-                    PerioListRow(
-                        title = if (isOnPeriod) "Log period end" else "Log period start",
-                        subtitle = if (isOnPeriod) {
-                            "Period active · tap when finished"
-                        } else {
-                            "Tap to mark today as day 1"
-                        },
-                        checked = isOnPeriod,
-                        onClick = onToggleMainPeriodAction,
-                    )
+                    if (prediction.status is com.perio.domain.model.BubbleStatus.NoData) {
+                        Text(
+                            text = "Log your first period to start predicting.",
+                            color = colors.textSecondary,
+                            fontFamily = InterFontFamily,
+                            fontSize = 15.sp,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                    if (isOnPeriod) {
+                        val dayNumber = prediction.activePeriod?.let {
+                            java.time.temporal.ChronoUnit.DAYS.between(it.startDate, today).toInt() + 1
+                        } ?: 1
+                        PerioListRow(
+                            title = "Today · Day $dayNumber, still going",
+                            subtitle = "Tap to add optional flow or end the period",
+                            checked = true,
+                            onClick = onShowQuickLog,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        PrimaryButton(text = "Period ended", onClick = onShowQuickLog)
+                    } else {
+                        PrimaryButton(text = "Period started today", onClick = onToggleMainPeriodAction)
+                        SecondaryTextButton(text = if (prediction.status is com.perio.domain.model.BubbleStatus.NoData) "It started earlier" else "Started earlier", onClick = onShowQuickLog)
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Row 2: Next period
-                    PerioListRow(
-                        title = "Next period",
-                        subtitle = BubbleContentMapper.nextPeriodRowDetail(prediction),
-                        onClick = onBubbleClick,
-                    )
+                    // Prediction information only appears when there is real cycle data.
+                    if (prediction.status !is com.perio.domain.model.BubbleStatus.NoData) {
+                        PerioListRow(
+                            title = "Next period",
+                            subtitle = BubbleContentMapper.nextPeriodRowDetail(prediction),
+                            onClick = onBubbleClick,
+                        )
+                    }
 
                     // Row 3: Predicted end (ONLY while on a period)
                     val predictedEndDetail = BubbleContentMapper.predictedEndRowDetail(prediction)
                     if (isOnPeriod && predictedEndDetail != null) {
                         Spacer(modifier = Modifier.height(10.dp))
+                        PerioListRow(title = "Predicted end", subtitle = "$predictedEndDetail · estimated")
+                    }
+                    records.lastOrNull { it.endIsEstimated }?.let { estimated ->
+                        Spacer(modifier = Modifier.height(10.dp))
                         PerioListRow(
-                            title = "Predicted end",
-                            subtitle = predictedEndDetail,
+                            title = "We estimated this period ended",
+                            subtitle = "${DateFormatters.formatShortDate(estimated.endDate ?: today)} · Edit in calendar",
+                            onClick = onCalendarIconClick,
                         )
                     }
                 }
@@ -409,72 +431,78 @@ private fun WeekStrip(
     today: LocalDate,
     records: List<PeriodRecord>,
     prediction: CyclePrediction,
+    onToggleDate: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = PerioThemeTokens.colors
-    val monday = remember(today) {
-        today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    var weekOffset by remember(today) { mutableIntStateOf(0) }
+    val monday = remember(today, weekOffset) {
+        today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
     }
     val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
-
+    val predictedRose = PerioThemeTokens.colors.periodRose
     Row(
-        modifier = modifier,
+        modifier = modifier.pointerInput(today) {
+            var totalDrag = 0f
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { change, amount -> change.consume(); totalDrag += amount },
+                onDragEnd = {
+                    if (totalDrag > 36f) weekOffset -= 1
+                    if (totalDrag < -36f) weekOffset += 1
+                    totalDrag = 0f
+                },
+            )
+        },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
         for (offset in 0..6) {
             val date = monday.plusDays(offset.toLong())
+            val logged = CyclePredictor.isDateLoggedPeriod(date, records, today, prediction.averagePeriodLength)
+            val predicted = !logged && CyclePredictor.isDatePredictedPeriod(date, records, prediction, today)
             val isToday = date == today
-            val isPeriod = CyclePredictor.isDateLoggedPeriod(
-                date = date,
-                records = records,
-                today = today,
-                averagePeriodLength = prediction.averagePeriodLength,
-            ) || CyclePredictor.isDatePredictedPeriod(
-                date = date,
-                records = records,
-                prediction = prediction,
-                today = today,
-            )
-
+            val isFuture = date.isAfter(today)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(38.dp),
             ) {
+                Text(
+                    text = dayLetters[offset],
+                    color = Color.White.copy(alpha = if (isFuture) 0.60f else 0.94f),
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.sp,
+                )
+                Spacer(modifier = Modifier.height(5.dp))
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
+                        .then(if (logged) Modifier.background(PerioThemeTokens.colors.periodRose, CircleShape) else Modifier)
                         .then(
-                            if (isToday) {
-                                Modifier.background(Color.White)
-                            } else {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.38f),
-                                    shape = CircleShape,
-                                )
+                            when {
+                                isToday -> Modifier.border(1.5.dp, Color.White, CircleShape)
+                                predicted -> Modifier.drawBehind {
+                                    drawCircle(
+                                        color = predictedRose,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 1.5.dp.toPx(),
+                                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())),
+                                        ),
+                                    )
+                                }
+                                else -> Modifier.border(1.dp, Color.White.copy(alpha = if (isFuture) 0.18f else 0.38f), CircleShape)
                             },
-                        ),
+                        )
+                        .clickable(role = Role.Button, enabled = !isFuture) { onToggleDate(date) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = dayLetters[offset],
-                        color = if (isToday) Color(0xFF0E0E10) else Color.White.copy(alpha = 0.90f),
+                        text = date.dayOfMonth.toString(),
+                        color = Color.White.copy(alpha = if (isFuture) 0.52f else 1f),
                         fontFamily = InterFontFamily,
                         fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
                         fontSize = 13.sp,
                     )
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(if (isPeriod) colors.periodRose else Color.Transparent),
-                )
             }
         }
     }

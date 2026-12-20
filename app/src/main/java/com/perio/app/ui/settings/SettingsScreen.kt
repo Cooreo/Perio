@@ -163,10 +163,15 @@ fun SettingsScreen(
                 },
                 onClick = { showManualCycleDialog = true },
             )
-            GroupDivider()
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        SectionLabel("REMINDERS AND PROMPTS")
+        GroupedSurfaceCard {
             SettingsToggleRow(
-                title = "\"Are you on your period?\" prompt",
-                subtitle = "Gently ask when your period is expected",
+                title = "Daily period check-in",
+                subtitle = "Ask once a day while an open period is being tracked",
                 checked = periodPromptEnabled,
                 onCheckedChange = onSetPeriodPromptEnabled,
             )
@@ -206,7 +211,7 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 3: Data
-        SectionLabel("YOUR DATA")
+        SectionLabel("DATA")
         GroupedSurfaceCard {
             SettingsRow(
                 title = "Export data",
@@ -227,7 +232,7 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 4: About & Updates
-        SectionLabel("APP")
+        SectionLabel("ABOUT")
         GroupedSurfaceCard {
             SettingsRow(
                 title = "App version",

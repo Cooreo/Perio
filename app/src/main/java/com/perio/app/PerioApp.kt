@@ -13,10 +13,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,7 +39,9 @@ import com.perio.app.ui.components.GradientBackground
 import com.perio.app.ui.components.PerioTab
 import com.perio.app.ui.detail.DetailScreen
 import com.perio.app.ui.home.HomeScreen
-import com.perio.app.ui.log.LogScreen
+import com.perio.app.ui.log.QuickLogSheet
+import com.perio.domain.model.BubbleStatus
+import kotlinx.coroutines.launch
 import com.perio.app.ui.onboarding.OnboardingScreen
 import com.perio.app.ui.prompt.PeriodPromptOverlay
 import com.perio.app.ui.settings.SettingsScreen
@@ -48,7 +57,6 @@ private enum class MainDestination {
     HOME,
     DETAIL,
     CALENDAR,
-    LOG,
     SETTINGS,
 }
 
@@ -65,10 +73,23 @@ fun PerioApp(
     val updateCheckMessage by viewModel.updateCheckMessage.collectAsStateWithLifecycle()
 
     PerioTheme(themeMode = uiState.stored.themeMode) {
+        LaunchedEffect(uiState.stored.isLoaded, uiState.today, uiState.prediction.averagePeriodLength) {
+            if (uiState.stored.isLoaded) viewModel.reconcilePeriods(uiState.today, uiState.prediction.averagePeriodLength)
+        }
         val colors = PerioThemeTokens.colors
         val reducedMotion = rememberReducedMotion()
+        val snackbarHostState = remember { SnackbarHostState() }
+        val coroutineScope = rememberCoroutineScope()
+        val showLogUndo: (String) -> Unit = { message ->
+            coroutineScope.launch {
+                if (snackbarHostState.showSnackbar(message, actionLabel = "Undo") == SnackbarResult.ActionPerformed) {
+                    viewModel.undoLastPeriodChange()
+                }
+            }
+        }
         var currentTab by rememberSaveable { mutableStateOf(PerioTab.HOME) }
         var showDetail by rememberSaveable { mutableStateOf(false) }
+        var showQuickLog by rememberSaveable { mutableStateOf(false) }
 
         val activeOverlay = showPeriodPrompt || updateUiState !is UpdateUiState.Hidden
         val isOnLightSurface = !colors.isDark &&
@@ -105,16 +126,20 @@ fun PerioApp(
             showDetail -> MainDestination.DETAIL
             currentTab == PerioTab.HOME -> MainDestination.HOME
             currentTab == PerioTab.CALENDAR -> MainDestination.CALENDAR
-            currentTab == PerioTab.LOG -> MainDestination.LOG
+            currentTab == PerioTab.LOG -> MainDestination.HOME
             else -> MainDestination.SETTINGS
         }
 
-        BackHandler(enabled = showDetail || activeOverlay) {
+        BackHandler(enabled = showDetail || activeOverlay || showQuickLog) {
             when {
                 updateUiState !is UpdateUiState.Hidden && updateUiState !is UpdateUiState.Downloading -> {
                     viewModel.dismissUpdateOverlay()
                 }
                 showPeriodPrompt -> viewModel.dismissPeriodPrompt()
+                showQuickLog -> {
+                    showQuickLog = false
+                    if (currentTab == PerioTab.LOG) currentTab = PerioTab.HOME
+                }
                 showDetail -> showDetail = false
             }
         }
@@ -152,17 +177,30 @@ fun PerioApp(
                                 sharedTransitionScope = this@SharedTransitionLayout,
                                 animatedVisibilityScope = this@AnimatedContent,
                                 onIntroFinished = { viewModel.onHomeIntroFinished(introGeneration) },
-                                onBubbleClick = { showDetail = true },
+                                onBubbleClick = {
+                                    if (uiState.prediction.status is BubbleStatus.NoData) showQuickLog = true else showDetail = true
+                                },
                                 onCalendarIconClick = { currentTab = PerioTab.CALENDAR },
-                                onToggleMainPeriodAction = viewModel::toggleMainPeriodAction,
+                                onToggleMainPeriodAction = {
+                                    val message = if (uiState.prediction.isCurrentlyOnPeriod) "Period ended" else "Period started"
+                                    viewModel.toggleMainPeriodAction()
+                                    showLogUndo(message)
+                                },
+                                onShowQuickLog = { showQuickLog = true },
+                                onToggleCalendarDay = { date ->
+                                    viewModel.toggleCalendarDay(date)
+                                    showLogUndo("Period day updated")
+                                },
                             )
 
                             MainDestination.DETAIL -> DetailScreen(
                                 today = uiState.today,
                                 prediction = uiState.prediction,
+                                records = uiState.stored.records,
                                 sharedTransitionScope = this@SharedTransitionLayout,
                                 animatedVisibilityScope = this@AnimatedContent,
                                 onBack = { showDetail = false },
+                                onQuickLog = { showDetail = false; showQuickLog = true },
                             )
 
                             MainDestination.CALENDAR -> CalendarScreen(
@@ -170,15 +208,7 @@ fun PerioApp(
                                 records = uiState.stored.records,
                                 prediction = uiState.prediction,
                                 onToggleDay = viewModel::toggleCalendarDay,
-                            )
-
-                            MainDestination.LOG -> LogScreen(
-                                today = uiState.today,
-                                records = uiState.stored.records,
-                                prediction = uiState.prediction,
-                                onLogPeriodStart = viewModel::logPeriodStart,
-                                onLogPeriodEnd = viewModel::logPeriodEnd,
-                                onToggleDay = viewModel::toggleCalendarDay,
+                                onAddPeriod = viewModel::addPeriodRange,
                             )
 
                             MainDestination.SETTINGS -> SettingsScreen(
@@ -218,10 +248,39 @@ fun PerioApp(
                         currentTab = currentTab,
                         onSelectTab = { tab ->
                             showDetail = false
-                            currentTab = tab
+                            if (tab == PerioTab.LOG) {
+                                currentTab = PerioTab.LOG
+                                showQuickLog = true
+                            } else {
+                                showQuickLog = false
+                                currentTab = tab
+                            }
                         },
                     )
                 }
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp),
+            )
+
+            if (showQuickLog) {
+                QuickLogSheet(
+                    today = uiState.today,
+                    records = uiState.stored.records,
+                    dayLogs = uiState.stored.dayLogs,
+                    predictedNextDate = uiState.prediction.predictedNextStart,
+                    predictedEndDate = uiState.prediction.activePeriod?.startDate?.plusDays((uiState.prediction.averagePeriodLength - 1).toLong()),
+                    onStart = viewModel::logPeriodStart,
+                    onEnd = viewModel::logPeriodEnd,
+                    onFlow = viewModel::setDayFlow,
+                    onLogMessage = showLogUndo,
+                    onDismiss = {
+                        showQuickLog = false
+                        if (currentTab == PerioTab.LOG) currentTab = PerioTab.HOME
+                    },
+                )
             }
 
             // "Are you on your period?" overlay
@@ -236,6 +295,16 @@ fun PerioApp(
                     onStartedEarlier = viewModel::answerPromptStartedEarlier,
                     onNotRightNow = viewModel::dismissPeriodPrompt,
                     onDismiss = viewModel::dismissPeriodPrompt,
+                    ongoingDay = uiState.prediction.activePeriod?.let {
+                        java.time.temporal.ChronoUnit.DAYS.between(it.startDate, uiState.today).toInt() + 1
+                    },
+                    averagePeriodLength = uiState.prediction.averagePeriodLength,
+                    missedDays = uiState.prediction.activePeriod?.let { active ->
+                        val lastAsked = uiState.stored.lastPromptDate ?: active.startDate
+                        java.time.temporal.ChronoUnit.DAYS.between(lastAsked, uiState.today).toInt()
+                    } ?: 0,
+                    onStillGoing = viewModel::answerPromptContinued,
+                    onEnded = viewModel::answerPromptEnded,
                 )
             }
 

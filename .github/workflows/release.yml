@@ -74,7 +74,8 @@ jobs:
               ver_tuple = parse_ver(manual)
               if not ver_tuple:
                   raise SystemExit(f"Invalid version input '{manual}'. Expected MAJOR.MINOR.PATCH (e.g. 1.0.1).")
-              commit_release = True
+              # Only publish from main. Manual dispatch on a feature branch is a build-only artifact.
+              commit_release = ref == "refs/heads/main"
           elif event in ("push", "workflow_dispatch") and ref == "refs/heads/main":
               existing = []
               for path in glob.glob("releases/*.apk"):
@@ -107,7 +108,37 @@ jobs:
           PYEOF
 
       - name: Run unit tests
-        run: ./gradlew test --stacktrace
+        run: |
+          set +e
+          ./gradlew test --stacktrace > gradle-test.log 2>&1
+          result=$?
+          if [[ $result -ne 0 ]]; then
+            python3 -c 's=open("gradle-test.log", encoding="utf-8", errors="replace").read(); print("::error title=Gradle test output::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+          fi
+          exit "$result"
+
+      # Build a separate-package debug APK on non-main manual runs even if tests fail, so the
+      # branch can be installed for hands-on verification without publishing a release.
+      - name: Build branch verification APK
+        id: debug_apk
+        if: ${{ always() && github.ref != 'refs/heads/main' }}
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug -PversionCode=10100 -PversionName=1.1.0 --stacktrace > gradle-apk.log 2>&1
+          result=$?
+          if [[ $result -ne 0 ]]; then
+            python3 -c 's=open("gradle-apk.log", encoding="utf-8", errors="replace").read(); print("::error title=APK build output::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+          fi
+          exit "$result"
+
+      - name: Upload branch verification APK
+        if: ${{ always() && github.ref != 'refs/heads/main' && steps.debug_apk.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: perio-debug-1.1.0
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Decode signing keystore (when configured)
         id: keystore
@@ -152,6 +183,26 @@ jobs:
           echo "${SHA256}  ${APK_FILENAME}" > "dist/${APK_FILENAME}.sha256"
           echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
           echo "Built dist/${APK_FILENAME} (SHA-256: ${SHA256})"
+
+      # Manual verification builds on feature branches can stage the release APK in the
+      # branch's releases/ folder without publishing to main or creating a GitHub release.
+      - name: Commit APK into releases/ on verification branch
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+        shell: bash
+        run: |
+          APK_FILENAME="${{ steps.version.outputs.apk_filename }}"
+          mkdir -p releases
+          cp "dist/${APK_FILENAME}" "releases/${APK_FILENAME}"
+          cp "dist/${APK_FILENAME}.sha256" "releases/${APK_FILENAME}.sha256"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "releases/${APK_FILENAME}" "releases/${APK_FILENAME}.sha256"
+          if git diff --cached --quiet; then
+            echo "APK and checksum already staged in releases/."
+          else
+            git commit -m "chore(release): add ${APK_FILENAME} [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

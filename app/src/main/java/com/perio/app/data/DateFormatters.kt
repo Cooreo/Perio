@@ -10,10 +10,13 @@ object DateFormatters {
     private val shortDayFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
     private val monthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
     private val shortMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
+    private val weekdayDateFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 
     fun formatFullDate(date: LocalDate): String = date.format(fullDayFormatter)
 
     fun formatShortDate(date: LocalDate): String = date.format(shortDayFormatter)
+
+    fun formatWeekdayDate(date: LocalDate): String = date.format(weekdayDateFormatter)
 
     fun formatMonthYear(yearMonth: YearMonth): String = yearMonth.format(monthYearFormatter)
 
