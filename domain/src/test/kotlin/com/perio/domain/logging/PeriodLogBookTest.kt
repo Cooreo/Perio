@@ -88,7 +88,7 @@ class PeriodLogBookTest {
         val start = today.minusDays(6)
         val prediction = CyclePredictor.predict(listOf(PeriodRecord(1, start)), today)
         assertTrue(prediction.isCurrentlyOnPeriod)
-        assertEquals(start.plusDays(4), prediction.predictedEndDate)
+        assertEquals(start.plusDays(4), (prediction.status as com.perio.domain.model.BubbleStatus.OnPeriod).predictedEndDate)
         assertEquals(7, (prediction.status as com.perio.domain.model.BubbleStatus.OnPeriod).dayOfPeriod)
     }
 

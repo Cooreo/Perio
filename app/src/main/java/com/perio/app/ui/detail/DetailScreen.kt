@@ -240,8 +240,10 @@ private fun NextPeriodCard(prediction: CyclePrediction) {
             (0..2).forEach { index ->
                 val start = firstStart.plusDays((prediction.averageCycleLength.toLong() * index))
                 val end = start.plusDays((prediction.averagePeriodLength - 1).coerceAtLeast(0).toLong())
-                val range = if (index == 0 && prediction.isIrregular && prediction.predictedWindowStart != null && prediction.predictedWindowEnd != null) {
-                    DateFormatters.formatDateRange(prediction.predictedWindowStart, prediction.predictedWindowEnd)
+                val windowStart = prediction.predictedWindowStart
+                val windowEnd = prediction.predictedWindowEnd
+                val range = if (index == 0 && prediction.isIrregular && windowStart != null && windowEnd != null) {
+                    DateFormatters.formatDateRange(windowStart, windowEnd)
                 } else DateFormatters.formatDateRange(start, end)
                 if (index > 0) Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.rowBackground).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

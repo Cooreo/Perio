@@ -439,6 +439,7 @@ private fun WeekStrip(
         today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
     }
     val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
+    val predictedRose = PerioThemeTokens.colors.periodRose
     Row(
         modifier = modifier.pointerInput(today) {
             var totalDrag = 0f
@@ -481,7 +482,7 @@ private fun WeekStrip(
                                 isToday -> Modifier.border(1.5.dp, Color.White, CircleShape)
                                 predicted -> Modifier.drawBehind {
                                     drawCircle(
-                                        color = PerioThemeTokens.colors.periodRose,
+                                        color = predictedRose,
                                         style = androidx.compose.ui.graphics.drawscope.Stroke(
                                             width = 1.5.dp.toPx(),
                                             pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())),
