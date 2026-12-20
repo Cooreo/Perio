@@ -74,7 +74,8 @@ jobs:
               ver_tuple = parse_ver(manual)
               if not ver_tuple:
                   raise SystemExit(f"Invalid version input '{manual}'. Expected MAJOR.MINOR.PATCH (e.g. 1.0.1).")
-              commit_release = True
+              # Only publish from main. Manual dispatch on a feature branch is a build-only artifact.
+              commit_release = ref == "refs/heads/main"
           elif event in ("push", "workflow_dispatch") and ref == "refs/heads/main":
               existing = []
               for path in glob.glob("releases/*.apk"):
