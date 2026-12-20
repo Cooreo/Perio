@@ -113,7 +113,7 @@ jobs:
           ./gradlew test --stacktrace > gradle-test.log 2>&1
           result=$?
           if [[ $result -ne 0 ]]; then
-            { head -n 35 gradle-test.log; grep -E '(^e:|^w:|^FAILURE:|^\* What went wrong:|^Execution failed|error:|Could not resolve|Could not find)' gradle-test.log; } | head -n 80 | python3 -c 'import sys; [print("::error title=Gradle test output::" + line.rstrip().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")) for line in sys.stdin]'
+            tail -n 120 gradle-test.log | python3 -c 'import sys; s="".join(sys.stdin).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error title=Gradle test output::" + s)'
           fi
           exit "$result"
 
@@ -127,7 +127,7 @@ jobs:
           ./gradlew :app:assembleDebug -PversionCode=10100 -PversionName=1.1.0 --stacktrace > gradle-apk.log 2>&1
           result=$?
           if [[ $result -ne 0 ]]; then
-            { head -n 35 gradle-apk.log; grep -E '(^e:|^w:|^FAILURE:|^\* What went wrong:|^Execution failed|error:|Could not resolve|Could not find)' gradle-apk.log; } | head -n 80 | python3 -c 'import sys; [print("::error title=APK build output::" + line.rstrip().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")) for line in sys.stdin]'
+            tail -n 120 gradle-apk.log | python3 -c 'import sys; s="".join(sys.stdin).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error title=APK build output::" + s)'
           fi
           exit "$result"
 
