@@ -176,6 +176,7 @@ jobs:
             --stacktrace
 
       - name: Verify release signing certificate
+        if: ${{ steps.keystore.outputs.has_keystore == 'true' }}
         shell: bash
         env:
           EXPECTED_CERT_SHA256: 680a926877066933da5ac07bae7277b1dc4e5f55bc63c6881ba71dc3065abef5
