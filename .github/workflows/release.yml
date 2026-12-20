@@ -110,6 +110,22 @@ jobs:
       - name: Run unit tests
         run: ./gradlew test --stacktrace
 
+      # Build a separate-package debug APK on non-main manual runs even if tests fail, so the
+      # branch can be installed for hands-on verification without publishing a release.
+      - name: Build branch verification APK
+        id: debug_apk
+        if: ${{ always() && github.ref != 'refs/heads/main' }}
+        run: ./gradlew :app:assembleDebug -PversionCode=10100 -PversionName=1.1.0 --stacktrace
+
+      - name: Upload branch verification APK
+        if: ${{ always() && github.ref != 'refs/heads/main' && steps.debug_apk.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: perio-debug-1.1.0
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Decode signing keystore (when configured)
         id: keystore
         shell: bash
