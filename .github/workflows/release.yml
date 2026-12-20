@@ -1,0 +1,194 @@
+name: Build & Release APK
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "releases/**"
+      - "README.md"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0). Leave empty to auto-bump from releases/."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "perio-release-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Test, Build & Publish APK to releases/
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, re, glob
+
+          ref = os.environ.get("GITHUB_REF", "")
+          event = os.environ.get("EVENT_NAME", "")
+          manual = os.environ.get("INPUT_VERSION", "").strip().lstrip("vV")
+
+          def parse_ver(s):
+              m = re.search(r"(\d+)\.(\d+)\.(\d+)", s)
+              return tuple(int(x) for x in m.groups()) if m else None
+
+          commit_release = False
+          ver_tuple = None
+
+          if ref.startswith("refs/tags/v"):
+              tag_ver = ref[len("refs/tags/v"):]
+              ver_tuple = parse_ver(tag_ver) or (1, 0, int(os.environ.get("GITHUB_RUN_NUMBER", "1")))
+              commit_release = True
+          elif event == "workflow_dispatch" and manual:
+              ver_tuple = parse_ver(manual)
+              if not ver_tuple:
+                  raise SystemExit(f"Invalid version input '{manual}'. Expected MAJOR.MINOR.PATCH (e.g. 1.0.1).")
+              commit_release = True
+          elif event in ("push", "workflow_dispatch") and ref == "refs/heads/main":
+              existing = []
+              for path in glob.glob("releases/*.apk"):
+                  v = parse_ver(os.path.basename(path))
+                  if v:
+                      existing.append(v)
+              if existing:
+                  maj, min_, pat = max(existing)
+                  ver_tuple = (maj, min_, pat + 1)
+              else:
+                  ver_tuple = (1, 0, 0)
+              commit_release = True
+          else:
+              # Pull request verification build
+              ver_tuple = (0, 0, int(os.environ.get("GITHUB_RUN_NUMBER", "1")))
+              commit_release = False
+
+          major, minor, patch = ver_tuple
+          ver_name = f"{major}.{minor}.{patch}"
+          ver_code = major * 10000 + minor * 100 + patch
+          apk_filename = f"perio-v{ver_name}.apk"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version_name={ver_name}\n")
+              out.write(f"version_code={ver_code}\n")
+              out.write(f"apk_filename={apk_filename}\n")
+              out.write(f"commit_release={'true' if commit_release else 'false'}\n")
+
+          print(f"Resolved version={ver_name} (code={ver_code}) file={apk_filename} commit={commit_release}")
+          PYEOF
+
+      - name: Run unit tests
+        run: ./gradlew test --stacktrace
+
+      - name: Decode signing keystore (when configured)
+        id: keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "${KEYSTORE_BASE64}" ]]; then
+            echo "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/perio-release.jks"
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::KEYSTORE_BASE64 not set; signing APK with fallback debug key. Add keystore secrets for seamless in-place upgrades across builds."
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build release APK
+        env:
+          PERIO_KEYSTORE_PATH: ${{ steps.keystore.outputs.has_keystore == 'true' && format('{0}/perio-release.jks', runner.temp) || '' }}
+          PERIO_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          PERIO_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          PERIO_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          RELEASES_API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/releases"
+          ./gradlew :app:assembleRelease \
+            -PversionCode="${{ steps.version.outputs.version_code }}" \
+            -PversionName="${{ steps.version.outputs.version_name }}" \
+            -PreleasesApiUrl="${RELEASES_API_URL}" \
+            --stacktrace
+
+      - name: Stage versioned APK & SHA-256
+        id: apk
+        shell: bash
+        run: |
+          APK_FILENAME="${{ steps.version.outputs.apk_filename }}"
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "${APK_SRC}" ]]; then
+            APK_SRC="app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          mkdir -p dist
+          cp "${APK_SRC}" "dist/${APK_FILENAME}"
+          SHA256="$(sha256sum "dist/${APK_FILENAME}" | awk '{print $1}')"
+          echo "${SHA256}  ${APK_FILENAME}" > "dist/${APK_FILENAME}.sha256"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "Built dist/${APK_FILENAME} (SHA-256: ${SHA256})"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.apk_filename }}
+          path: |
+            dist/${{ steps.version.outputs.apk_filename }}
+            dist/${{ steps.version.outputs.apk_filename }}.sha256
+          retention-days: 30
+
+      - name: Commit APK into releases/ folder in repo
+        if: steps.version.outputs.commit_release == 'true'
+        shell: bash
+        run: |
+          APK_FILENAME="${{ steps.version.outputs.apk_filename }}"
+          VER_NAME="${{ steps.version.outputs.version_name }}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin main
+          git checkout main
+          git pull --rebase origin main
+
+          mkdir -p releases
+          cp "dist/${APK_FILENAME}" "releases/${APK_FILENAME}"
+          cp "dist/${APK_FILENAME}.sha256" "releases/${APK_FILENAME}.sha256"
+
+          git add "releases/${APK_FILENAME}" "releases/${APK_FILENAME}.sha256"
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore(release): add ${APK_FILENAME} [skip ci]"
+            git push origin main
+          fi
+
+      - name: Clean up decoded keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/perio-release.jks"

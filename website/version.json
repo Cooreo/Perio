@@ -1,0 +1,7 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "downloadUrl": "./perio-release.apk",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "releaseNotes": "• Initial release of Perio for Android\n• Glass orb cycle status, swipeable views, and detail metrics\n• Local-only DataStore privacy with zero accounts or trackers\n• Calendar editing, one-tap period logging, and dark theme"
+}
