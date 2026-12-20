@@ -108,14 +108,28 @@ jobs:
           PYEOF
 
       - name: Run unit tests
-        run: ./gradlew test --stacktrace
+        run: |
+          set +e
+          ./gradlew test --stacktrace > gradle-test.log 2>&1
+          result=$?
+          if [[ $result -ne 0 ]]; then
+            tail -n 80 gradle-test.log | python3 -c 'import sys; [print("::error title=Gradle test output::" + line.rstrip().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")) for line in sys.stdin]'
+          fi
+          exit "$result"
 
       # Build a separate-package debug APK on non-main manual runs even if tests fail, so the
       # branch can be installed for hands-on verification without publishing a release.
       - name: Build branch verification APK
         id: debug_apk
         if: ${{ always() && github.ref != 'refs/heads/main' }}
-        run: ./gradlew :app:assembleDebug -PversionCode=10100 -PversionName=1.1.0 --stacktrace
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug -PversionCode=10100 -PversionName=1.1.0 --stacktrace > gradle-apk.log 2>&1
+          result=$?
+          if [[ $result -ne 0 ]]; then
+            tail -n 80 gradle-apk.log | python3 -c 'import sys; [print("::error title=APK build output::" + line.rstrip().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")) for line in sys.stdin]'
+          fi
+          exit "$result"
 
       - name: Upload branch verification APK
         if: ${{ always() && github.ref != 'refs/heads/main' && steps.debug_apk.outcome == 'success' }}
