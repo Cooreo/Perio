@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Perio — A calm, private, on-device Android period tracker with gentle predictions." />
+  <meta name="theme-color" content="#0B63E5" />
+  <title>Perio — Calm, Private Period Tracking for Android</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-grain" aria-hidden="true"></div>
+    <nav class="top-nav container">
+      <a href="#" class="brand" aria-label="Perio home">
+        <span class="brand-orb" aria-hidden="true"></span>
+        <span class="brand-name">Perio</span>
+      </a>
+      <button id="theme-toggle" class="dashed-pill dashed-pill--on-gradient dashed-pill--compact" type="button" aria-label="Toggle light or dark theme">
+        <span id="theme-toggle-label">Theme: Auto</span>
+      </button>
+    </nav>
+
+    <div class="hero-grid container">
+      <div class="hero-copy">
+        <div class="dashed-pill dashed-pill--on-gradient version-chip" id="version-chip">
+          <span class="chip-dot" aria-hidden="true"></span>
+          <span id="version-text">Version 1.0.0 · Android 8.0+</span>
+        </div>
+
+        <h1 class="hero-headline">
+          Let's make <em>your cycle</em> simple
+        </h1>
+
+        <p class="hero-subline">
+          Private. On your device. Gentle predictions — with no accounts, no ads, and zero trackers.
+        </p>
+
+        <div class="hero-actions">
+          <a id="download-btn" class="primary-pill-btn" href="https://github.com/Cooreo/Perio/tree/main/releases" download>
+            Download APK
+          </a>
+          <a class="secondary-link" href="#install-steps">
+            How to install on Android
+          </a>
+        </div>
+
+        <p class="checksum-line" id="checksum-line" hidden>
+          SHA-256: <code id="checksum-value"></code>
+        </p>
+      </div>
+
+      <!-- Pure CSS Android Phone Mockup displaying the signature Glass Orb -->
+      <div class="hero-mockup" aria-label="Preview of the Perio Android home screen">
+        <div class="phone-frame">
+          <div class="phone-notch" aria-hidden="true"></div>
+          <div class="phone-screen">
+            <div class="mock-header">
+              <div>
+                <div class="mock-greeting">Hello, <em>Maya</em></div>
+                <div class="mock-sub">Everything looks on track.</div>
+              </div>
+              <div class="mock-icon-btn" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+
+            <div class="mock-orb-wrap">
+              <div class="glass-orb">
+                <div class="glass-orb__glow" aria-hidden="true"></div>
+                <div class="glass-orb__ring" aria-hidden="true"></div>
+                <div class="glass-orb__arc" aria-hidden="true"></div>
+                <div class="glass-orb__dot" aria-hidden="true"></div>
+                <div class="glass-orb__content">
+                  <div class="glass-orb__drop" aria-hidden="true"></div>
+                  <div class="glass-orb__label">Next period</div>
+                  <div class="glass-orb__number">12</div>
+                  <div class="glass-orb__caption">days to go</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mock-dots" aria-hidden="true">
+              <span class="is-active"></span>
+              <span></span>
+              <span></span>
+            </div>
+
+            <div class="mock-week" aria-hidden="true">
+              <div class="week-day"><span>M</span><i></i></div>
+              <div class="week-day"><span>T</span><i class="is-rose"></i></div>
+              <div class="week-day"><span>W</span><i class="is-rose"></i></div>
+              <div class="week-day is-today"><span>T</span><i></i></div>
+              <div class="week-day"><span>F</span><i></i></div>
+              <div class="week-day"><span>S</span><i></i></div>
+              <div class="week-day"><span>S</span><i></i></div>
+            </div>
+
+            <div class="mock-sheet">
+              <div class="mock-sheet__head">
+                <div>
+                  <div class="mock-sheet__title">Today, 20 Dec</div>
+                  <div class="mock-sheet__cap">Cycle day 16 of about 28</div>
+                </div>
+                <div class="mock-cal-pill" aria-hidden="true"></div>
+              </div>
+              <div class="mock-row">
+                <div>
+                  <div class="mock-row__title">Log period start</div>
+                  <div class="mock-row__sub">Tap to mark today as day 1</div>
+                </div>
+                <div class="mock-row__circle" aria-hidden="true"></div>
+              </div>
+              <div class="mock-row">
+                <div>
+                  <div class="mock-row__title">Next period</div>
+                  <div class="mock-row__sub">in 12 days, 31 Dec to 2 Jan</div>
+                </div>
+              </div>
+              <div class="mock-nav" aria-hidden="true">
+                <span class="is-active"></span>
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="content-area">
+    <section class="section container" id="changelog">
+      <div class="section-head">
+        <h2 class="section-title">What's <em>new</em></h2>
+        <span class="dashed-pill dashed-pill--on-light dashed-pill--compact" id="changelog-version">v1.0.0</span>
+      </div>
+
+      <article class="white-card">
+        <ul class="changelog-list" id="changelog-list">
+          <li>Initial release of Perio for Android</li>
+          <li>Signature glass orb status, swipeable views, and cycle detail cards</li>
+          <li>Local-only storage with zero accounts, ads, or trackers</li>
+          <li>One-tap logging, month calendar, and automatic light/dark themes</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="section container" id="install-steps">
+      <div class="section-head">
+        <h2 class="section-title">Install in <em>three</em> calm steps</h2>
+      </div>
+
+      <ol class="steps-grid">
+        <li class="step-pill">
+          <span class="step-num">1</span>
+          <div class="step-body">
+            <h3>Download the APK</h3>
+            <p>Tap <strong>Download APK</strong> above on your Android phone to save <code>perio-release.apk</code>.</p>
+          </div>
+        </li>
+        <li class="step-pill">
+          <span class="step-num">2</span>
+          <div class="step-body">
+            <h3>Allow unknown sources once</h3>
+            <p>Open the downloaded file. If Android asks, tap <strong>Settings</strong> and enable <strong>Allow from this source</strong> for your browser.</p>
+          </div>
+        </li>
+        <li class="step-pill">
+          <span class="step-num">3</span>
+          <div class="step-body">
+            <h3>Install &amp; stay up to date</h3>
+            <p>Tap <strong>Install</strong>. Future updates are checked privately in-app and verified by SHA-256 before installing.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>Perio · Local-first Android period tracker · No analytics, no cloud.</p>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Translucent orb fill -->
+    <path
+        android:fillColor="#29FFFFFF"
+        android:pathData="M54,26 A28,28 0 1,0 54,82 A28,28 0 1,0 54,26 Z" />
+    <!-- Luminous ring -->
+    <path
+        android:strokeColor="#CCFFFFFF"
+        android:strokeWidth="2.2"
+        android:fillColor="#00000000"
+        android:pathData="M54,26 A28,28 0 1,0 54,82 A28,28 0 1,0 54,26 Z" />
+    <!-- Inner soft highlight -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M46,35 A14,14 0 1,0 46,63 A14,14 0 1,0 46,35 Z" />
+    <!-- Minimal drop emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,39 C54,39 44,50.5 44,57.5 C44,63 48.5,67.5 54,67.5 C59.5,67.5 64,63 64,57.5 C64,50.5 54,39 54,39 Z" />
+</vector>

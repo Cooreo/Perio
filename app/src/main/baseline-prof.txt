@@ -1,0 +1,18 @@
+# Baseline Profile for Perio cold start and critical user journeys (Home, Bubble, Onboarding, Calendar)
+Lcom/perio/app/PerioApplication;
+Lcom/perio/app/MainActivity;
+Lcom/perio/app/PerioAppKt;
+Lcom/perio/app/data/**;
+Lcom/perio/app/ui/theme/**;
+Lcom/perio/app/ui/components/**;
+Lcom/perio/app/ui/home/**;
+Lcom/perio/app/ui/onboarding/**;
+Lcom/perio/app/ui/detail/**;
+Lcom/perio/app/ui/prompt/**;
+Lcom/perio/domain/model/**;
+Lcom/perio/domain/prediction/**;
+Landroidx/datastore/preferences/**;
+Landroidx/compose/runtime/**;
+Landroidx/compose/ui/**;
+Landroidx/compose/foundation/**;
+Landroidx/compose/material3/**;
