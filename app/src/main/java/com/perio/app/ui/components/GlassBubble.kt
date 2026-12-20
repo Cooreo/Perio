@@ -63,7 +63,7 @@ fun GlassBubble(
     onClick: (() -> Unit)? = null,
 ) {
     val shownValue = displayValueOverride ?: content.primaryValue
-    val valueFontSize = when {
+    val valueFontSize = if (content.label == "Start here") 20.sp else when {
         shownValue.length <= 2 -> 64.sp
         shownValue.length <= 5 -> 46.sp
         else -> 36.sp

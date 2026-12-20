@@ -38,9 +38,10 @@ object CyclePredictor {
         today: LocalDate,
         manualCycleLength: Int? = null,
     ): CyclePrediction {
-        val sorted = records
-            .filter { !it.startDate.isAfter(today) }
-            .sortedBy { it.startDate }
+        val sorted = mergePredictionRuns(
+            records.filter { !it.startDate.isAfter(today) }.sortedBy { it.startDate },
+            today,
+        )
 
         val clampedManualCycle = manualCycleLength?.coerceIn(MIN_CYCLE_LENGTH, MAX_CYCLE_LENGTH)
 
@@ -65,6 +66,7 @@ object CyclePredictor {
 
         // Compute average period length from records with explicit end dates.
         val validPeriodLengths = sorted
+            .filterNot { it.endIsEstimated }
             .mapNotNull { it.explicitDurationDays() }
             .filter { it in 1..15 }
             .takeLast(MAX_RECENT_CYCLES_FOR_AVERAGE)
@@ -118,8 +120,8 @@ object CyclePredictor {
             latest.endDate != null && !latest.endDate.isBefore(latest.startDate) -> {
                 if (!today.isBefore(latest.startDate) && !today.isAfter(latest.endDate)) latest else null
             }
-            // Open period with no endDate logged yet: treat as active while within averagePeriodLength.
-            daysSinceLatestStart in 0 until averagePeriodLength -> latest
+            // An open period is ongoing until the user ends it or the day-10 safety cap closes it.
+            latest.endDate == null && !today.isBefore(latest.startDate) -> latest
             else -> null
         }
 
@@ -147,7 +149,7 @@ object CyclePredictor {
             }
             val totalExpected = (ChronoUnit.DAYS.between(activePeriod.startDate, expectedEndDate).toInt() + 1)
                 .coerceAtLeast(1)
-            val dayOfPeriod = (daysSinceLatestStart + 1).coerceIn(1, totalExpected)
+            val dayOfPeriod = (daysSinceLatestStart + 1).coerceAtLeast(1)
             val daysLeft = ChronoUnit.DAYS.between(today, expectedEndDate).toInt().coerceAtLeast(0)
             BubbleStatus.OnPeriod(
                 dayOfPeriod = dayOfPeriod,
@@ -242,6 +244,31 @@ object CyclePredictor {
             metrics = metrics,
             recentCycleBars = bars.takeLast(6),
         )
+    }
+
+    /**
+     * For prediction, combine bleeding runs with fewer than four blood-free days between them.
+     * Stored records remain untouched so calendar editing preserves the user's exact intervals.
+     */
+    private fun mergePredictionRuns(records: List<PeriodRecord>, today: LocalDate): List<PeriodRecord> {
+        if (records.isEmpty()) return emptyList()
+        val merged = mutableListOf<PeriodRecord>()
+        for (record in records) {
+            val previous = merged.lastOrNull()
+            val previousEnd = previous?.effectiveEndDate(today, DEFAULT_PERIOD_LENGTH)
+            val nextDayAfterMergeWindow = previousEnd?.plusDays(5)
+            if (previous != null && nextDayAfterMergeWindow != null && record.startDate.isBefore(nextDayAfterMergeWindow)) {
+                val recordEnd = record.effectiveEndDate(today, DEFAULT_PERIOD_LENGTH)
+                val end = maxOf(previousEnd, recordEnd)
+                merged[merged.lastIndex] = previous.copy(
+                    endDate = if (previous.endDate == null || record.endDate == null) null else end,
+                    endIsEstimated = previous.endIsEstimated || record.endIsEstimated,
+                )
+            } else {
+                merged += record
+            }
+        }
+        return merged
     }
 
     /**

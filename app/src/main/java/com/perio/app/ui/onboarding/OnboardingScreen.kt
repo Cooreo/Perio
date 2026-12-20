@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -78,9 +79,12 @@ import com.perio.app.ui.theme.PerioMotion
 import com.perio.app.ui.theme.PerioThemeTokens
 import com.perio.app.ui.theme.rememberReducedMotion
 import com.perio.app.ui.theme.serifHeadline
+import com.perio.domain.model.PeriodRecord
 import com.perio.domain.prediction.CyclePredictor
 import kotlinx.coroutines.delay
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 
 private enum class OnboardingDatePickerTarget {
     PAST_START_0, PAST_END_0,
@@ -182,40 +186,32 @@ fun OnboardingScreen(
                             },
                         )
 
-                        2 -> PastPeriodsStep(
+                        3 -> PastPeriodsStep(
                             starts = pastStarts,
                             ends = pastEnds,
                             validationMessage = if (validation.isValid) null else validation.message,
-                            onPickStart = { index ->
-                                pickerTarget = when (index) {
-                                    0 -> OnboardingDatePickerTarget.PAST_START_0
-                                    1 -> OnboardingDatePickerTarget.PAST_START_1
-                                    else -> OnboardingDatePickerTarget.PAST_START_2
-                                }
+                            today = today,
+                            onSelectStart = { index, date ->
+                                pastStarts[index] = date
+                                pastEnds[index] = null
                             },
-                            onPickEnd = { index ->
-                                pickerTarget = when (index) {
-                                    0 -> OnboardingDatePickerTarget.PAST_END_0
-                                    1 -> OnboardingDatePickerTarget.PAST_END_1
-                                    else -> OnboardingDatePickerTarget.PAST_END_2
-                                }
-                            },
+                            onSelectEnd = { index, date -> pastEnds[index] = date },
                             onClearIndex = { index ->
                                 pastStarts[index] = null
                                 pastEnds[index] = null
                             },
                             canContinue = validation.isValid,
-                            onContinue = { step = 3 },
+                            onContinue = { step = 4 },
                             onSkip = {
                                 for (i in 0..2) {
                                     pastStarts[i] = null
                                     pastEnds[i] = null
                                 }
-                                step = 3
+                                step = 4
                             },
                         )
 
-                        3 -> RightNowStep(
+                        2 -> RightNowStep(
                             isOnPeriod = isOnPeriodNow,
                             selectedChoice = activeStartChoice,
                             selectedDate = activeStartSelection,
@@ -235,11 +231,23 @@ fun OnboardingScreen(
                                     "custom" -> pickerTarget = OnboardingDatePickerTarget.ACTIVE_START
                                 }
                             },
-                            onContinue = { step = 4 },
+                            onContinue = { step = 3 },
                         )
 
-                        else -> AllSetStep(
+                        else -> {
+                            val activeStart = if (isOnPeriodNow == true) activeStartSelection else null
+                            val onboardingRecords = buildList {
+                                pastStarts.forEachIndexed { index, start ->
+                                    if (start != null) add(PeriodRecord(index + 1L, start, pastEnds[index]))
+                                }
+                                if (activeStart != null && none { it.startDate == activeStart }) add(PeriodRecord(10L, activeStart))
+                            }
+                            val nextEstimate = if (onboardingRecords.size >= 2) {
+                                CyclePredictor.predict(onboardingRecords, today).predictedNextStart
+                            } else null
+                            AllSetStep(
                             reducedMotion = reducedMotion,
+                            summaryText = nextEstimate?.let { "We'll predict your next period around ${DateFormatters.formatFullDate(it)}." },
                             onFinish = {
                                 val collectedPast = (0..2).mapNotNull { idx ->
                                     pastStarts[idx]?.let { start -> start to pastEnds[idx] }
@@ -247,7 +255,8 @@ fun OnboardingScreen(
                                 val activeStart = if (isOnPeriodNow == true) activeStartSelection else null
                                 onComplete(userName.trim(), collectedPast, activeStart)
                             },
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -621,136 +630,124 @@ private fun PastPeriodsStep(
     starts: List<LocalDate?>,
     ends: List<LocalDate?>,
     validationMessage: String?,
-    onPickStart: (Int) -> Unit,
-    onPickEnd: (Int) -> Unit,
+    today: LocalDate,
+    onSelectStart: (Int, LocalDate) -> Unit,
+    onSelectEnd: (Int, LocalDate) -> Unit,
     onClearIndex: (Int) -> Unit,
     canContinue: Boolean,
     onContinue: () -> Unit,
     onSkip: () -> Unit,
 ) {
-    val labels = listOf("Most recent", "Before that", "Before that")
+    var currentIndex by remember { mutableIntStateOf(0) }
+    var visibleMonth by remember { mutableStateOf(YearMonth.from(today).minusMonths(1)) }
+    val selectedStart = starts.getOrNull(currentIndex)
+    val selectedEnd = ends.getOrNull(currentIndex)
+    val currentStepValid = canContinue && selectedStart != null && selectedEnd != null
+    val labels = listOf("Period 1", "Period 2", "Period 3")
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(modifier = Modifier.height(36.dp))
-
-        Text(
-            text = serifHeadline(prefix = "When did your ", italicAccent = "last periods", suffix = " start?"),
-            color = Color.White,
-            fontFamily = InstrumentSerifFontFamily,
-            fontSize = 36.sp,
-            lineHeight = 40.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "Approximate is fine.",
-            color = Color.White.copy(alpha = 0.74f),
-            fontFamily = InterFontFamily,
-            fontSize = 15.sp,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
+    Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            labels.forEachIndexed { index, defaultLabel ->
-                val start = starts[index]
-                val end = ends[index]
-                val pillLabel = if (start != null) {
-                    DateFormatters.formatFullDate(start)
-                } else {
-                    defaultLabel
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = serifHeadline(prefix = "When did your ", italicAccent = "last period", suffix = " start?"),
+                color = Color.White,
+                fontFamily = InstrumentSerifFontFamily,
+                fontSize = 34.sp,
+                lineHeight = 38.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("Approximate is fine. Choose a start day, then an end day.", color = Color.White.copy(alpha = 0.90f), fontFamily = InterFontFamily, fontSize = 15.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                labels.forEachIndexed { index, label ->
+                    val range = if (starts[index] != null && ends[index] != null) {
+                        "${DateFormatters.formatShortDate(starts[index]!!)} to ${DateFormatters.formatShortDate(ends[index]!!)}"
+                    } else label
                     DashedPill(
-                        text = pillLabel,
-                        selected = start != null,
+                        text = range,
+                        selected = currentIndex == index,
                         onGradient = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { onPickStart(index) },
-                        trailingContent = if (start != null) {
-                            {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = if (end != null) {
-                                            "to ${DateFormatters.formatShortDate(end)}"
-                                        } else {
-                                            "+ end date"
-                                        },
-                                        color = Color(0xFF0B63E5),
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.85f))
-                                            .clickable { onPickEnd(index) }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                    Icon(
-                                        imageVector = PerioIcons.Close,
-                                        contentDescription = "Clear date",
-                                        tint = Color(0xFF0E0E10).copy(alpha = 0.55f),
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clickable { onClearIndex(index) },
-                                    )
-                                }
-                            }
-                        } else {
-                            null
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            currentIndex = index
+                            visibleMonth = YearMonth.from(starts[index] ?: today.minusMonths(index.toLong() + 1))
                         },
                     )
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Box(modifier = Modifier.size(36.dp).clip(CircleShape).clickable { visibleMonth = visibleMonth.minusMonths(1) }, contentAlignment = Alignment.Center) {
+                        Text("‹", color = Color(0xFF0E0E10), fontSize = 24.sp)
+                    }
+                    Text(DateFormatters.formatMonthYear(visibleMonth), color = Color(0xFF0E0E10), fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Box(modifier = Modifier.size(36.dp).clip(CircleShape).clickable { if (visibleMonth < YearMonth.from(today)) visibleMonth = visibleMonth.plusMonths(1) }, contentAlignment = Alignment.Center) {
+                        Text("›", color = Color(0xFF0E0E10), fontSize = 24.sp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    listOf("M", "T", "W", "T", "F", "S", "S").forEach { label ->
+                        Text(label, color = Color(0xFF626A77), fontFamily = InterFontFamily, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    }
+                }
+                val first = visibleMonth.atDay(1)
+                val leading = first.dayOfWeek.value - DayOfWeek.MONDAY.value
+                val rows = (leading + visibleMonth.lengthOfMonth() + 6) / 7
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    repeat(rows) { row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(7) { col ->
+                                val day = row * 7 + col - leading + 1
+                                if (day in 1..visibleMonth.lengthOfMonth()) {
+                                    val date = visibleMonth.atDay(day)
+                                    val insideRange = selectedStart != null && selectedEnd != null && !date.isBefore(selectedStart) && !date.isAfter(selectedEnd)
+                                    val selected = date == selectedStart || date == selectedEnd
+                                    Box(
+                                        modifier = Modifier.weight(1f).aspectRatio(1f).padding(2.dp).clip(CircleShape)
+                                            .background(if (insideRange || selected) PerioThemeTokens.colors.periodRose else Color.Transparent)
+                                            .clickable(enabled = !date.isAfter(today)) {
+                                                if (selectedStart == null || selectedEnd != null || date.isBefore(selectedStart)) {
+                                                    onSelectStart(currentIndex, date)
+                                                } else {
+                                                    val length = java.time.temporal.ChronoUnit.DAYS.between(selectedStart, date).toInt() + 1
+                                                    if (length <= 15) {
+                                                        onSelectEnd(currentIndex, date)
+                                                        if (currentIndex < 2) {
+                                                            currentIndex += 1
+                                                            visibleMonth = visibleMonth.minusMonths(1)
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("$day", color = if (insideRange || selected) Color.White else Color(0xFF0E0E10), fontFamily = InterFontFamily, fontSize = 14.sp)
+                                    }
+                                } else Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (selectedStart != null) {
+                val selectionText = if (selectedEnd != null) "Selected ${DateFormatters.formatDateRange(selectedStart, selectedEnd)}" else "Now choose the last day of this period."
+                Text(selectionText, color = Color.White, fontFamily = InterFontFamily, fontSize = 14.sp)
+                SecondaryTextButton("Clear this period", onClick = { onClearIndex(currentIndex) }, onGradient = true)
+            }
+            if (validationMessage != null) {
+                Text(validationMessage, color = Color.White, fontFamily = InterFontFamily, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            }
         }
-
-        AnimatedVisibility(visible = validationMessage != null) {
-            Text(
-                text = validationMessage.orEmpty(),
-                color = Color.White,
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .padding(top = 16.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x380E0E10))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.weight(1f, fill = true))
-        Spacer(modifier = Modifier.height(24.dp))
-
-        PrimaryButton(
-            text = "Continue",
-            enabled = canContinue,
-            onClick = onContinue,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        SecondaryTextButton(
-            text = "Skip, use averages",
-            onClick = onSkip,
-            onGradient = true,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+        PrimaryButton(text = "Continue", enabled = currentStepValid, onClick = onContinue)
+        Spacer(Modifier.height(4.dp))
+        SecondaryTextButton(text = "Skip, use averages", onClick = onSkip, onGradient = true)
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -904,6 +901,7 @@ private fun StaggeredReveal(
 @Composable
 private fun AllSetStep(
     reducedMotion: Boolean,
+    summaryText: String?,
     onFinish: () -> Unit,
 ) {
     val colors = PerioThemeTokens.colors
@@ -1014,7 +1012,11 @@ private fun AllSetStep(
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+        summaryText?.let {
+            Text(it, color = Color.White, fontFamily = InterFontFamily, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         val highlights = listOf(
             "Predictions improve with every cycle" to PerioIcons.Sparkles,

@@ -39,6 +39,9 @@ import com.perio.app.data.DateFormatters
 import com.perio.app.ui.components.GlassBubble
 import com.perio.app.ui.components.PerioCard
 import com.perio.app.ui.components.PerioIcons
+import com.perio.app.ui.components.PrimaryButton
+import com.perio.domain.model.BubbleStatus
+import com.perio.domain.model.PeriodRecord
 import com.perio.app.ui.home.BubbleContentMapper
 import com.perio.app.ui.theme.InstrumentSerifFontFamily
 import com.perio.app.ui.theme.InterFontFamily
@@ -52,9 +55,11 @@ import java.time.LocalDate
 fun DetailScreen(
     today: LocalDate,
     prediction: CyclePrediction,
+    records: List<PeriodRecord>,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onBack: () -> Unit,
+    onQuickLog: () -> Unit,
 ) {
     val colors = PerioThemeTokens.colors
     val orbContent = remember(prediction) { BubbleContentMapper.primaryBubbleContent(prediction) }
@@ -89,11 +94,10 @@ fun DetailScreen(
             }
 
             Text(
-                text = "Your cycle",
+                text = com.perio.app.ui.theme.serifHeadline(prefix = "Your ", italicAccent = "cycle"),
                 color = colors.textPrimary,
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
+                fontFamily = InstrumentSerifFontFamily,
+                fontSize = 28.sp,
                 modifier = Modifier.align(Alignment.Center),
             )
 
@@ -137,32 +141,88 @@ fun DetailScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Short serif hint line
-            Text(
-                text = "Predictions get more accurate as you log more cycles.",
-                color = colors.textSecondary,
-                fontFamily = InstrumentSerifFontFamily,
-                fontStyle = FontStyle.Italic,
-                fontSize = 19.sp,
-                lineHeight = 24.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+            if (prediction.status is BubbleStatus.NoData) {
+                PerioCard {
+                    Text(
+                        text = "Log your first period and predictions will appear here.",
+                        color = colors.textPrimary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    PrimaryButton(text = "Log your first period", onClick = onQuickLog)
+                }
+            } else {
+                Text(
+                    text = "Predictions get more accurate as you log more cycles.",
+                    color = colors.textSecondary,
+                    fontFamily = InstrumentSerifFontFamily,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 19.sp,
+                    lineHeight = 24.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                ThisCycleCard(today = today, records = records, prediction = prediction)
+                Spacer(modifier = Modifier.height(14.dp))
+                NextPeriodCard(prediction = prediction)
+                Spacer(modifier = Modifier.height(14.dp))
+                CycleLengthCard(prediction = prediction)
+                Spacer(modifier = Modifier.height(14.dp))
+                PeriodLengthCard(records = records)
+                Spacer(modifier = Modifier.height(14.dp))
+                MetricGridCard(prediction = prediction, records = records)
+            }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(22.dp))
+@Composable
+private fun ThisCycleCard(today: LocalDate, records: List<PeriodRecord>, prediction: CyclePrediction) {
+    val colors = PerioThemeTokens.colors
+    val latest = records.maxByOrNull { it.startDate }
+    PerioCard {
+        Text("This cycle", color = colors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape)) {
+            Box(Modifier.weight(if (latest != null) 1f else 0.01f).background(colors.periodRose))
+            Box(Modifier.weight(1f).background(colors.rowBackground))
+            Box(Modifier.weight(0.8f).background(colors.periodRose.copy(alpha = 0.55f)))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Logged days", color = colors.textSecondary, fontFamily = InterFontFamily, fontSize = 12.sp)
+            Text("Today · ${DateFormatters.formatShortDate(today)}", color = colors.textPrimary, fontFamily = InterFontFamily, fontSize = 12.sp)
+            Text("Next predicted", color = colors.textSecondary, fontFamily = InterFontFamily, fontSize = 12.sp)
+        }
+        prediction.predictedNextStart?.let { start ->
+            Spacer(Modifier.height(8.dp))
+            Text("Next period around ${DateFormatters.formatDateRange(start, prediction.predictedNextEnd ?: start)}", color = colors.textSecondary, fontFamily = InterFontFamily, fontSize = 15.sp)
+        }
+    }
+}
 
-            // Card 1: Next period
-            NextPeriodCard(prediction = prediction)
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Card 2: Cycle length with soft vertical bars for last 6 cycles
-            CycleLengthCard(prediction = prediction)
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Card 3: 4-column metric grid
-            MetricGridCard(prediction = prediction)
+@Composable
+private fun PeriodLengthCard(records: List<PeriodRecord>) {
+    val colors = PerioThemeTokens.colors
+    val values = records.mapNotNull { it.explicitDurationDays() }.takeLast(6)
+    PerioCard {
+        Text("Period length history", color = colors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.height(14.dp))
+        if (values.isEmpty()) {
+            Text("Log a period end to see past lengths.", color = colors.textSecondary, fontFamily = InterFontFamily, fontSize = 15.sp)
+        } else {
+            Row(Modifier.fillMaxWidth().height(108.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
+                values.forEach { days ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                        Text("${days}d", color = colors.textPrimary, fontFamily = InterFontFamily, fontSize = 12.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Box(Modifier.width(24.dp).height((days * 8).coerceIn(24, 80).dp).clip(RoundedCornerShape(8.dp)).background(colors.periodRose))
+                    }
+                }
+            }
         }
     }
 }
@@ -170,91 +230,30 @@ fun DetailScreen(
 @Composable
 private fun NextPeriodCard(prediction: CyclePrediction) {
     val colors = PerioThemeTokens.colors
-
+    val firstStart = prediction.predictedNextStart
     PerioCard {
-        Text(
-            text = "Next period",
-            color = colors.textSecondary,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-
-        val start = prediction.predictedNextStart
-        val end = prediction.predictedNextEnd
-        if (start != null && end != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Predicted start",
-                        color = colors.textSecondary,
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = DateFormatters.formatFullDate(start),
-                        color = colors.textPrimary,
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp,
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text(
-                        text = "Predicted end",
-                        color = colors.textSecondary,
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = DateFormatters.formatFullDate(end),
-                        color = colors.textPrimary,
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp,
-                    )
-                }
-            }
-
-            val winStart = prediction.predictedWindowStart
-            val winEnd = prediction.predictedWindowEnd
-            if (prediction.isIrregular && winStart != null && winEnd != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.rowBackground)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = "Likely window: ${
-                            DateFormatters.formatDateRange(winStart, winEnd)
-                        } (cycles have varied recently)",
-                        color = colors.textSecondary,
-                        fontFamily = InterFontFamily,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                    )
-                }
-            }
+        Text("Coming up", color = colors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.height(12.dp))
+        if (firstStart == null) {
+            Text("Log another period to see date estimates.", color = colors.textSecondary, fontFamily = InterFontFamily, fontSize = 15.sp)
         } else {
-            Text(
-                text = "Log your first period to see predicted dates.",
-                color = colors.textSecondary,
-                fontFamily = InterFontFamily,
-                fontSize = 14.sp,
-            )
+            (0..2).forEach { index ->
+                val start = firstStart.plusDays((prediction.averageCycleLength.toLong() * index))
+                val end = start.plusDays((prediction.averagePeriodLength - 1).coerceAtLeast(0).toLong())
+                val range = if (index == 0 && prediction.isIrregular && prediction.predictedWindowStart != null && prediction.predictedWindowEnd != null) {
+                    DateFormatters.formatDateRange(prediction.predictedWindowStart, prediction.predictedWindowEnd)
+                } else DateFormatters.formatDateRange(start, end)
+                if (index > 0) Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.rowBackground).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${index + 1}", color = colors.periodRose, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(end = 12.dp))
+                    Column {
+                        Text(if (index == 0 && prediction.isIrregular) "Estimated window" else "Predicted period", color = colors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Text(range, color = colors.textSecondary, fontFamily = InterFontFamily, fontSize = 15.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Estimates become more personal with each logged cycle.", color = colors.textSecondary, fontFamily = InstrumentSerifFontFamily, fontStyle = FontStyle.Italic, fontSize = 16.sp)
         }
     }
 }
@@ -280,7 +279,7 @@ private fun CycleLengthCard(prediction: CyclePrediction) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${prediction.averageCycleLength} days",
+                    text = if (prediction.metrics.cyclesLogged >= 2 || prediction.metrics.isManualCycleLength) "${prediction.averageCycleLength} days" else "Estimated ${prediction.averageCycleLength} days",
                     color = colors.textPrimary,
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.SemiBold,
@@ -288,7 +287,11 @@ private fun CycleLengthCard(prediction: CyclePrediction) {
                 )
             }
             Text(
-                text = if (prediction.metrics.isManualCycleLength) "Manual average" else "Recent average",
+                text = when {
+                    prediction.metrics.isManualCycleLength -> "Manual average"
+                    prediction.metrics.cyclesLogged >= 2 -> "Recent average"
+                    else -> "Estimated"
+                },
                 color = colors.textSecondary,
                 fontFamily = InterFontFamily,
                 fontSize = 12.sp,
@@ -332,7 +335,7 @@ private fun CycleLengthCard(prediction: CyclePrediction) {
                             color = if (bar.isCurrent) colors.textPrimary else colors.textSecondary,
                             fontFamily = InterFontFamily,
                             fontWeight = if (bar.isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Box(
@@ -347,7 +350,7 @@ private fun CycleLengthCard(prediction: CyclePrediction) {
                             text = if (bar.isCurrent) "Now" else DateFormatters.formatShortMonth(bar.cycleStartDate),
                             color = colors.textSecondary,
                             fontFamily = InterFontFamily,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                         )
                     }
                 }
@@ -357,82 +360,34 @@ private fun CycleLengthCard(prediction: CyclePrediction) {
 }
 
 @Composable
-private fun MetricGridCard(prediction: CyclePrediction) {
-    val colors = PerioThemeTokens.colors
+private fun MetricGridCard(prediction: CyclePrediction, records: List<PeriodRecord>) {
     val metrics = prediction.metrics
-
+    val hasCycleAverage = metrics.cyclesLogged >= 2 || metrics.isManualCycleLength
+    val hasPeriodAverage = records.any { it.explicitDurationDays() != null }
     PerioCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MetricColumn(
-                value = "${metrics.averageCycleLength}d",
-                label = "Avg cycle",
-                caption = if (metrics.isManualCycleLength) "manual" else "days",
-                modifier = Modifier.weight(1f),
-            )
-            MetricColumn(
-                value = "${metrics.averagePeriodLength}d",
-                label = "Avg period",
-                caption = "days",
-                modifier = Modifier.weight(1f),
-            )
-            MetricColumn(
-                value = metrics.variationDays?.let { "±${(it + 1) / 2}d" } ?: "–",
-                label = "Variation",
-                caption = if (prediction.isIrregular) "varied" else "steady",
-                modifier = Modifier.weight(1f),
-            )
-            MetricColumn(
-                value = metrics.cyclesLogged.toString(),
-                label = "Cycles",
-                caption = "logged",
-                modifier = Modifier.weight(1f),
-            )
+        Text("Your averages", color = PerioThemeTokens.colors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricCell(if (hasCycleAverage) "${metrics.averageCycleLength} days" else "Estimated ${metrics.averageCycleLength} days", "Avg cycle", if (hasCycleAverage) "based on your logs" else "add another period", Modifier.weight(1f))
+            MetricCell(if (hasPeriodAverage) "${metrics.averagePeriodLength} days" else "Estimated ${metrics.averagePeriodLength} days", "Avg period", if (hasPeriodAverage) "based on ended periods" else "until you log an end", Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricCell(metrics.variationDays?.let { "About $it days" } ?: "Not enough data yet", "Variation", "cycle-to-cycle", Modifier.weight(1f))
+            MetricCell("${metrics.cyclesLogged}", "Cycles logged", "periods recorded", Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun MetricColumn(
-    value: String,
-    label: String,
-    caption: String,
-    modifier: Modifier = Modifier,
-) {
+private fun MetricCell(value: String, label: String, caption: String, modifier: Modifier = Modifier) {
     val colors = PerioThemeTokens.colors
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.rowBackground)
-            .padding(vertical = 12.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.clip(RoundedCornerShape(14.dp)).background(colors.rowBackground).padding(12.dp),
     ) {
-        Text(
-            text = value,
-            color = colors.textPrimary,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            color = colors.textPrimary,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-        Text(
-            text = caption,
-            color = colors.textSecondary,
-            fontFamily = InterFontFamily,
-            fontSize = 10.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
+        Text(value, color = colors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = colors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        Text(caption, color = colors.textSecondary, fontFamily = InterFontFamily, fontSize = 12.sp, lineHeight = 16.sp)
     }
 }

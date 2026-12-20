@@ -54,10 +54,16 @@ fun PeriodPromptOverlay(
     onStartedEarlier: (LocalDate) -> Unit,
     onNotRightNow: () -> Unit,
     onDismiss: () -> Unit,
+    ongoingDay: Int? = null,
+    averagePeriodLength: Int = 5,
+    missedDays: Int = 0,
+    onStillGoing: () -> Unit = onNotRightNow,
+    onEnded: (LocalDate) -> Unit = {},
 ) {
     val colors = PerioThemeTokens.colors
     val reducedMotion = rememberReducedMotion()
     var showDatePicker by remember { mutableStateOf(false) }
+    var showEndChoices by remember { mutableStateOf(false) }
 
     val gradientScrim = remember(colors.gradientTop, colors.gradientMid, colors.gradientBottom) {
         Brush.verticalGradient(
@@ -87,19 +93,34 @@ fun PeriodPromptOverlay(
                 .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = serifHeadline(prefix = "Are you on your ", italicAccent = "period?"),
-                color = Color.White,
-                fontFamily = InstrumentSerifFontFamily,
-                fontSize = 38.sp,
-                lineHeight = 42.sp,
-                textAlign = TextAlign.Center,
-            )
+            if (ongoingDay != null) {
+                Text(
+                    text = when {
+                        missedDays > 1 -> "Did your period continue while you were away?"
+                        ongoingDay >= averagePeriodLength -> "Has your period ended?"
+                        else -> "Day $ongoingDay. Still on your period?"
+                    },
+                    color = Color.White,
+                    fontFamily = InstrumentSerifFontFamily,
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                Text(
+                    text = serifHeadline(prefix = "Are you on your ", italicAccent = "period?"),
+                    color = Color.White,
+                    fontFamily = InstrumentSerifFontFamily,
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Tap the one that fits",
+                text = if (ongoingDay != null) "Confirm if you can; dismissing keeps your period ongoing." else "Tap the one that fits",
                 color = Color.White.copy(alpha = 0.76f),
                 fontFamily = InterFontFamily,
                 fontSize = 15.sp,
@@ -112,24 +133,19 @@ fun PeriodPromptOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                PromptOptionPill(
-                    index = 0,
-                    text = "Yes, it started today",
-                    reducedMotion = reducedMotion,
-                    onClick = onStartedToday,
-                )
-                PromptOptionPill(
-                    index = 1,
-                    text = "Yes, started earlier",
-                    reducedMotion = reducedMotion,
-                    onClick = { showDatePicker = true },
-                )
-                PromptOptionPill(
-                    index = 2,
-                    text = "Not right now",
-                    reducedMotion = reducedMotion,
-                    onClick = onNotRightNow,
-                )
+                if (ongoingDay != null) {
+                    PromptOptionPill(0, "Yes, still going", reducedMotion, onStillGoing)
+                    PromptOptionPill(1, "It ended", reducedMotion, { showEndChoices = !showEndChoices })
+                    if (showEndChoices) {
+                        PromptOptionPill(2, "Today", reducedMotion, { onEnded(today) })
+                        PromptOptionPill(3, "Yesterday", reducedMotion, { onEnded(today.minusDays(1)) })
+                        PromptOptionPill(4, "Pick a date", reducedMotion, { showDatePicker = true })
+                    }
+                } else {
+                    PromptOptionPill(0, "Yes, it started today", reducedMotion, onStartedToday)
+                    PromptOptionPill(1, "Yes, started earlier", reducedMotion, { showDatePicker = true })
+                    PromptOptionPill(2, "Not right now", reducedMotion, onNotRightNow)
+                }
             }
         }
 
@@ -149,7 +165,7 @@ fun PeriodPromptOverlay(
             maxDate = today,
             onDateSelected = { picked ->
                 showDatePicker = false
-                onStartedEarlier(picked)
+                if (ongoingDay != null) onEnded(picked) else onStartedEarlier(picked)
             },
             onDismiss = { showDatePicker = false },
         )

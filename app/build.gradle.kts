@@ -26,8 +26,8 @@ val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-val appVersionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 10100
+val appVersionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.1.0"
 val releasesApiUrl = (project.findProperty("releasesApiUrl") as String?)?.takeIf { it.isNotBlank() }
     ?: "https://api.github.com/repos/Cooreo/Perio/contents/releases"
 

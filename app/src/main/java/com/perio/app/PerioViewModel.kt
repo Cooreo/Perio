@@ -11,6 +11,7 @@ import com.perio.app.data.update.UpdateManager
 import com.perio.app.ui.theme.ThemeMode
 import com.perio.app.ui.update.UpdateUiState
 import com.perio.domain.model.CyclePrediction
+import com.perio.domain.model.FlowLevel
 import com.perio.domain.model.PeriodRecord
 import com.perio.domain.prediction.CyclePredictor
 import com.perio.domain.update.UpdateInfo
@@ -77,6 +78,15 @@ class PerioViewModel(
         if (_today.value != now) {
             _today.value = now
         }
+        if (uiState.value.stored.isLoaded) {
+            viewModelScope.launch {
+                repository.reconcilePeriods(now, uiState.value.prediction.averagePeriodLength)
+            }
+        }
+    }
+
+    fun reconcilePeriods(today: LocalDate, averagePeriodLength: Int) {
+        viewModelScope.launch { repository.reconcilePeriods(today, averagePeriodLength) }
     }
 
     fun onHomeIntroFinished(introGeneration: Int) {
@@ -85,7 +95,10 @@ class PerioViewModel(
         if (!current.stored.isLoaded || !current.stored.onboardingCompleted) return
         promptEvaluatedForGeneration = introGeneration
 
-        val shouldShow = CyclePredictor.shouldShowPeriodPrompt(
+        val active = current.prediction.activePeriod
+        val activeDay = active?.let { java.time.temporal.ChronoUnit.DAYS.between(it.startDate, current.today).toInt() + 1 }
+        val checkInDue = current.stored.periodPromptEnabled && activeDay != null && activeDay in 2..10 && current.stored.lastPromptDate != current.today
+        val shouldShow = checkInDue || CyclePredictor.shouldShowPeriodPrompt(
             prediction = current.prediction,
             today = current.today,
             promptEnabled = current.stored.periodPromptEnabled,
@@ -227,6 +240,21 @@ class PerioViewModel(
         }
     }
 
+    fun answerPromptContinued() {
+        _showPeriodPrompt.value = false
+        val today = _today.value
+        viewModelScope.launch { repository.recordPeriodConfirmed(today) }
+    }
+
+    fun answerPromptEnded(endDate: LocalDate) {
+        _showPeriodPrompt.value = false
+        val today = _today.value
+        viewModelScope.launch {
+            repository.logPeriodEnd(endDate, today)
+            repository.recordPeriodConfirmed(today)
+        }
+    }
+
     fun dismissPeriodPrompt() {
         _showPeriodPrompt.value = false
     }
@@ -282,6 +310,13 @@ class PerioViewModel(
         }
     }
 
+    fun addPeriodRange(start: LocalDate, end: LocalDate) {
+        val current = uiState.value
+        viewModelScope.launch {
+            repository.addPeriodRange(start, end, current.today, current.prediction.averagePeriodLength)
+        }
+    }
+
     fun toggleCalendarDay(date: LocalDate) {
         val current = uiState.value
         viewModelScope.launch {
@@ -291,6 +326,14 @@ class PerioViewModel(
                 averagePeriodLength = current.prediction.averagePeriodLength,
             )
         }
+    }
+
+    fun undoLastPeriodChange() {
+        viewModelScope.launch { repository.undoLastPeriodChange() }
+    }
+
+    fun setDayFlow(date: LocalDate, flow: FlowLevel?) {
+        viewModelScope.launch { repository.setDayFlow(date, flow) }
     }
 
     fun upsertRecord(record: PeriodRecord) {

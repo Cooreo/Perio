@@ -67,10 +67,11 @@ object BubbleContentMapper {
         )
 
         is BubbleStatus.NoData -> BubbleContent(
-            label = "Your cycle",
-            primaryValue = prediction.averageCycleLength.toString(),
-            caption = "day average",
-            numericCountTarget = prediction.averageCycleLength,
+            label = "Start here",
+            primaryValue = "Log your period",
+            caption = "",
+            numericCountTarget = null,
+            showDropIcon = true,
         )
     }
 
@@ -120,7 +121,7 @@ object BubbleContentMapper {
         is BubbleStatus.Late -> "A little later than usual."
         is BubbleStatus.Irregular -> "Predictions adapt as you log."
         is BubbleStatus.Upcoming -> "Everything looks on track."
-        is BubbleStatus.NoData -> "Log your first period whenever you're ready."
+        is BubbleStatus.NoData -> "Log your first period to start predicting."
     }
 
     fun nextPeriodRowDetail(prediction: CyclePrediction): String {

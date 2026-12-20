@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.perio.app.data.DateFormatters
 import com.perio.app.ui.components.PerioCard
+import com.perio.app.ui.components.PerioDatePickerDialog
+import com.perio.app.ui.components.DashedPill
 import com.perio.app.ui.components.PerioIcons
 import com.perio.app.ui.theme.InstrumentSerifFontFamily
 import com.perio.app.ui.theme.InterFontFamily
@@ -59,10 +61,14 @@ fun CalendarScreen(
     records: List<PeriodRecord>,
     prediction: CyclePrediction,
     onToggleDay: (LocalDate) -> Unit,
+    onAddPeriod: (LocalDate, LocalDate) -> Unit,
 ) {
     val colors = PerioThemeTokens.colors
     val currentYearMonth = remember(today) { YearMonth.from(today) }
     var visibleMonth by remember { mutableStateOf(currentYearMonth) }
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
+    var rangeStart by remember { mutableStateOf<LocalDate?>(null) }
 
     Column(
         modifier = Modifier
@@ -111,12 +117,19 @@ fun CalendarScreen(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = "Tap any day to add or remove period days.",
+            text = "Tap a day to add or remove a period day.",
             color = colors.textSecondary,
             fontFamily = InterFontFamily,
             fontSize = 14.sp,
         )
 
+        Spacer(modifier = Modifier.height(12.dp))
+        DashedPill(
+            text = "Add a period",
+            onGradient = false,
+            onClick = { showStartPicker = true },
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(modifier = Modifier.height(18.dp))
 
         PerioCard {
@@ -255,6 +268,27 @@ fun CalendarScreen(
                 )
             }
         }
+    }
+    if (showStartPicker) {
+        PerioDatePickerDialog(
+            initialDate = today.minusDays(20),
+            maxDate = today.minusDays(1),
+            onDateSelected = { date -> rangeStart = date; showStartPicker = false; showEndPicker = true },
+            onDismiss = { showStartPicker = false },
+        )
+    }
+    if (showEndPicker) {
+        PerioDatePickerDialog(
+            initialDate = rangeStart?.plusDays(4) ?: today.minusDays(16),
+            minDate = rangeStart,
+            maxDate = today.minusDays(1),
+            onDateSelected = { date ->
+                rangeStart?.let { onAddPeriod(it, date) }
+                rangeStart = null
+                showEndPicker = false
+            },
+            onDismiss = { showEndPicker = false; rangeStart = null },
+        )
     }
 }
 
